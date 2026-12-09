@@ -94,6 +94,8 @@ struct ContentView: View {
                 Text("3. 返去 YouTube，字幕會喺子母畫面或者分割畫面顯示")
                 Text("睇完記得停止廣播，唔係 AssemblyAI 會繼續計時間。")
                     .foregroundColor(.orange)
+                Text("診斷：\(SharedStore.appGroup) · 共享key：\(SharedStore.assemblyKey.isEmpty ? "冇" : "有")")
+                    .font(.caption).foregroundColor(.gray)
                 BroadcastPickerView()
                     .frame(height: 54)
                     .background(Color.white.opacity(0.1))
@@ -205,7 +207,8 @@ struct BroadcastPickerView: UIViewRepresentable {
     func makeUIView(context: Context) -> RPSystemBroadcastPickerView {
         let picker = RPSystemBroadcastPickerView(
             frame: CGRect(x: 0, y: 0, width: 320, height: 54))
-        picker.preferredExtension = "com.jaydenso.livetranslate.broadcast"
+        // No preferredExtension: SideStore resigning changes bundle IDs,
+        // so let the system list show and Jayden picks LiveTranslate.
         picker.showsMicrophoneButton = false
         return picker
     }
