@@ -89,12 +89,12 @@ struct ContentView: View {
     private var broadcastCard: some View {
         card(title: "開始翻譯") {
             VStack(alignment: .leading, spacing: 10) {
-                Text("1. 戴好藍牙耳機，開 YouTube 直播")
-                Text("2. 撳下面個掣，揀「直播翻譯」開始廣播")
-                Text("3. 返去 YouTube，字幕會喺子母畫面或者分割畫面顯示")
+                Text("1. 先撳上面紅色掣開子母畫面字幕")
+                Text("2. 撳下面圓圈掣，揀 LiveTranslate 開始廣播")
+                Text("3. 戴好藍牙耳機，返去 YouTube 睇直播")
                 Text("睇完記得停止廣播，唔係 AssemblyAI 會繼續計時間。")
                     .foregroundColor(.orange)
-                Text("診斷：\(SharedStore.appGroup) · 共享key：\(SharedStore.assemblyKey.isEmpty ? "冇" : "有")")
+                Text("診斷：key \(model.assemblyKey.isEmpty ? "冇" : "有") · 廣播連接 \(model.extensionConnected ? "已連" : "未連")")
                     .font(.caption).foregroundColor(.gray)
                 BroadcastPickerView()
                     .frame(height: 54)

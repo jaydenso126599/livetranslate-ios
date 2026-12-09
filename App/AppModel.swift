@@ -18,8 +18,12 @@ final class AppModel: ObservableObject {
 
     private let supabase = SupabaseClient()
     private var session: SupabaseClient.Session?
-    private var pollTimer: Timer?
     private var backupWork: DispatchWorkItem?
+    private let audioServer = LocalAudioServer()
+    private var streamer: AssemblyAIStreamer?
+    private var lastSoundAt = Date()
+    private var silenceWarned = false
+    @Published var extensionConnected = false
 
     init() {
         assemblyKey = KeychainStore.load("assemblyai_key") ?? ""
@@ -32,34 +36,90 @@ final class AppModel: ObservableObject {
             accountEmail = saved.email
             syncStatus = "已登入：\(saved.email)"
         }
-        pushKeysToShared()
-        refreshSubtitles()
-        pollTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.refreshSubtitles() }
-        }
+        startAudioPipeline()
     }
 
-    func refreshSubtitles() {
-        let zh = SharedStore.subtitleZh
-        let ja = SharedStore.subtitleJa
-        let status = SharedStore.status
-        if zh != subtitleZh { subtitleZh = zh }
-        if ja != subtitleJa { subtitleJa = ja }
-        if !status.isEmpty, status != broadcastStatus { broadcastStatus = status }
-        isBroadcasting = SharedStore.isBroadcasting
+    private func startAudioPipeline() {
+        audioServer.onPCM = { [weak self] pcm in
+            Task { @MainActor in self?.handlePCM(pcm) }
+        }
+        audioServer.onClientConnected = { [weak self] in
+            Task { @MainActor in
+                self?.extensionConnected = true
+                self?.isBroadcasting = true
+                self?.lastSoundAt = Date()
+                self?.silenceWarned = false
+                self?.broadcastStatus = "廣播開始，連接緊…"
+                self?.ensureStreamer()
+            }
+        }
+        audioServer.onClientDisconnected = { [weak self] in
+            Task { @MainActor in
+                self?.extensionConnected = false
+                self?.isBroadcasting = false
+                self?.broadcastStatus = "廣播已結束"
+                self?.streamer?.stop()
+                self?.streamer = nil
+            }
+        }
+        audioServer.start()
+    }
+
+    private func ensureStreamer() {
+        guard streamer == nil else { return }
+        let a = assemblyKey.trimmingCharacters(in: .whitespaces)
+        let d = deeplKey.trimmingCharacters(in: .whitespaces)
+        guard !a.isEmpty, !d.isEmpty else {
+            broadcastStatus = "未有 API key：登入同步或者填 key，再重新開始廣播"
+            return
+        }
+        let st = AssemblyAIStreamer(assemblyKey: a, deeplKey: d)
+        st.onSubtitle = { [weak self] zh, ja in
+            Task { @MainActor in
+                if let zh { self?.subtitleZh = zh }
+                if let ja { self?.subtitleJa = ja }
+            }
+        }
+        st.onStatus = { [weak self] status in
+            Task { @MainActor in self?.broadcastStatus = status }
+        }
+        streamer = st
+        st.start()
+    }
+
+    private func handlePCM(_ pcm: Data) {
+        checkSilence(pcm)
+        streamer?.send(pcm16: pcm)
+    }
+
+    private func checkSilence(_ pcm: Data) {
+        let count = pcm.count / 2
+        guard count > 0 else { return }
+        var sum: Double = 0
+        pcm.withUnsafeBytes { raw in
+            let samples = raw.bindMemory(to: Int16.self)
+            for i in 0..<count {
+                let v = Double(samples[i]) / 32768.0
+                sum += v * v
+            }
+        }
+        let rms = (sum / Double(count)).squareRoot()
+        if rms > 0.001 {
+            lastSoundAt = Date()
+            if silenceWarned {
+                silenceWarned = false
+                broadcastStatus = "翻譯緊…"
+            }
+        } else if !silenceWarned, Date().timeIntervalSince(lastSoundAt) > 10 {
+            silenceWarned = true
+            broadcastStatus = "收唔到聲：YouTube 可能擋住廣播捉聲，試下播其他片，或者用手機版"
+        }
     }
 
     func keysChanged() {
         KeychainStore.save(assemblyKey.trimmingCharacters(in: .whitespaces), for: "assemblyai_key")
         KeychainStore.save(deeplKey.trimmingCharacters(in: .whitespaces), for: "deepl_key")
-        pushKeysToShared()
         scheduleAutoBackup()
-    }
-
-    private func pushKeysToShared() {
-        SharedStore.saveKeys(
-            assembly: assemblyKey.trimmingCharacters(in: .whitespaces),
-            deepl: deeplKey.trimmingCharacters(in: .whitespaces))
     }
 
     // MARK: - Auth + sync

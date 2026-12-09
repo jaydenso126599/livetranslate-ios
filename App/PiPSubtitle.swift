@@ -1,4 +1,5 @@
 import AVKit
+import AVFoundation
 import UIKit
 
 /// Picture-in-Picture subtitle window using AVSampleBufferDisplayLayer.
@@ -10,6 +11,8 @@ final class PiPSubtitleManager: NSObject, AVPictureInPictureSampleBufferPlayback
     private var pipController: AVPictureInPictureController?
     private var hostView: UIView?
     private var lastRendered = ""
+    private var lastZh = ""
+    private var lastJa = 
 
     var isPossible: Bool { AVPictureInPictureController.isPictureInPictureSupported() }
     var isActive: Bool { pipController?.isPictureInPictureActive ?? false }
@@ -31,15 +34,53 @@ final class PiPSubtitleManager: NSObject, AVPictureInPictureSampleBufferPlayback
         hostView?.layer.sublayers?.first { $0 === displayLayer }?.frame = hostView?.bounds ?? .zero
     }
 
+    private var silentPlayer: AVAudioPlayer?
+
     func start() {
-        render(zh: SharedStore.subtitleZh.isEmpty ? "等緊字幕…" : SharedStore.subtitleZh,
-               ja: SharedStore.subtitleJa)
+        render(zh: lastZh.isEmpty ? "等緊字幕…" : lastZh, ja: lastJa)
+        startSilentKeepAlive()
         pipController?.startPictureInPicture()
     }
 
-    func stop() { pipController?.stopPictureInPicture() }
+    func stop() {
+        silentPlayer?.stop()
+        silentPlayer = nil
+        pipController?.stopPictureInPicture()
+    }
+
+    /// Silent looping audio (mixed with YouTube) keeps the app and its
+    /// localhost audio server alive while PiP floats over YouTube.
+    private func startSilentKeepAlive() {
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, options: [.mixWithOthers])
+            try session.setActive(true)
+            // 1 second of silence, 16kHz mono 16-bit WAV.
+            var wav = Data()
+            let sampleRate: UInt32 = 16000
+            let dataSize: UInt32 = sampleRate * 2
+            func appendLE<T: FixedWidthInteger>(_ v: T) {
+                var x = v.littleEndian
+                withUnsafeBytes(of: &x) { wav.append(contentsOf: $0) }
+            }
+            wav.append(Data("RIFF".utf8)); appendLE(UInt32(36) + dataSize)
+            wav.append(Data("WAVEfmt ".utf8)); appendLE(UInt32(16))
+            appendLE(UInt16(1)); appendLE(UInt16(1)); appendLE(sampleRate)
+            appendLE(sampleRate * 2); appendLE(UInt16(2)); appendLE(UInt16(16))
+            wav.append(Data("data".utf8)); appendLE(dataSize)
+            wav.append(Data(count: Int(dataSize)))
+            silentPlayer = try AVAudioPlayer(data: wav)
+            silentPlayer?.numberOfLoops = -1
+            silentPlayer?.volume = 0
+            silentPlayer?.play()
+        } catch {
+            // PiP alone may still keep us alive; audio keep-alive is a bonus.
+        }
+    }
 
     func update(zh: String, ja: String) {
+        lastZh = zh
+        lastJa = ja
         let key = zh + "|" + ja
         guard key != lastRendered else { return }
         lastRendered = key
