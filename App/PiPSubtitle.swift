@@ -143,5 +143,5 @@ final class PiPSubtitleManager: NSObject, AVPictureInPictureSampleBufferPlayback
 
     func pictureInPictureController(
         _ controller: AVPictureInPictureController,
-        skipByInterval skipInterval: CMTime) {}
+        skipByInterval skipInterval: CMTime) async {}
 }
