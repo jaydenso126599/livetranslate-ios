@@ -12,7 +12,7 @@ final class PiPSubtitleManager: NSObject, AVPictureInPictureSampleBufferPlayback
     private var hostView: UIView?
     private var lastRendered = ""
     private var lastZh = ""
-    private var lastJa = 
+    private var lastJa = ""
 
     var isPossible: Bool { AVPictureInPictureController.isPictureInPictureSupported() }
     var isActive: Bool { pipController?.isPictureInPictureActive ?? false }
