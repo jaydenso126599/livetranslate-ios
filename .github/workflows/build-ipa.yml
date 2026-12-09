@@ -1,0 +1,53 @@
+name: Build unsigned IPA for SideStore
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "App/**"
+      - "BroadcastExtension/**"
+      - "Shared/**"
+      - "project.yml"
+      - ".github/workflows/build-ipa.yml"
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build (unsigned, SideStore signs on device)
+        run: |
+          xcodebuild \
+            -project LiveTranslate.xcodeproj \
+            -scheme LiveTranslate \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+
+      - name: Package IPA
+        run: |
+          APP=$(find build -name "LiveTranslate.app" -type d | head -1)
+          echo "App: $APP"
+          test -n "$APP"
+          ls "$APP/PlugIns" || true
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry LiveTranslate-unsigned.ipa Payload
+          ls -lh LiveTranslate-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LiveTranslate-unsigned-ipa
+          path: LiveTranslate-unsigned.ipa
+          retention-days: 30
