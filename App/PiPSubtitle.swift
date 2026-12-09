@@ -140,4 +140,8 @@ final class PiPSubtitleManager: NSObject, AVPictureInPictureSampleBufferPlayback
     func pictureInPictureController(
         _ controller: AVPictureInPictureController,
         setPlaying playing: Bool) {}
+
+    func pictureInPictureController(
+        _ controller: AVPictureInPictureController,
+        skipByInterval skipInterval: CMTime) {}
 }
