@@ -5,7 +5,14 @@ import Foundation
 /// a Darwin notification so the app can refresh immediately (it also polls
 /// as a fallback in case notifications are dropped).
 enum SharedStore {
-    static let appGroup = "group.com.jaydenso.livetranslate"
+    /// Derived from the running bundle ID so it still matches after
+    /// SideStore/AltStore resigning appends a team suffix to bundle IDs
+    /// (and rewrites the app-group entitlement the same way).
+    static var appGroup: String {
+        let id = Bundle.main.bundleIdentifier ?? "com.jaydenso.livetranslate"
+        let base = id.split(separator: ".").filter { $0 != "broadcast" }.joined(separator: ".")
+        return "group." + base
+    }
     static let darwinName = "com.jaydenso.livetranslate.subtitle" as CFString
 
     static var defaults: UserDefaults {
