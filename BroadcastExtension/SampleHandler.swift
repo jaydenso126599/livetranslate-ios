@@ -3,85 +3,32 @@ import CoreMedia
 import Foundation
 
 /// Broadcast Upload Extension: receives app audio from ReplayKit, converts
-/// it to 16kHz mono PCM16 and streams it to AssemblyAI. Runs in the
-/// background while Jayden watches YouTube with Bluetooth earphones.
-///
-/// Memory: broadcast extensions get ~50MB. This handler keeps no queues
-/// beyond a small pending buffer in the streamer and drops audio under
-/// pressure instead of accumulating it.
+/// it to 16kHz mono PCM16 and forwards it to the main app over localhost.
+/// The app runs ASR + translation (App Groups are unreliable under
+/// SideStore free signing, so no shared container is used).
 final class SampleHandler: RPBroadcastSampleHandler {
-    private var streamer: AssemblyAIStreamer?
-    private var lastSoundAt = Date()
-    private var silenceWarned = false
-    private var startedAt = Date()
+    private var client: LocalAudioClient?
 
     override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
-        startedAt = Date()
-        lastSoundAt = Date()
-        silenceWarned = false
-        let assembly = SharedStore.assemblyKey
-        let deepl = SharedStore.deeplKey
-        SharedStore.setBroadcasting(true)
-        guard !assembly.isEmpty, !deepl.isEmpty else {
-            SharedStore.setStatus("未有 API key：開「直播翻譯」app 登入同步或者填 key，再重新開始廣播")
-            return
-        }
-        SharedStore.setSubtitle(zh: "", ja: "", status: "廣播開始，連接緊…")
-        let streamer = AssemblyAIStreamer(assemblyKey: assembly, deeplKey: deepl)
-        self.streamer = streamer
-        streamer.start()
+        let client = LocalAudioClient()
+        self.client = client
+        client.start()
     }
 
-    override func broadcastPaused() {
-        SharedStore.setStatus("廣播暫停咗")
-    }
+    override func broadcastPaused() {}
 
-    override func broadcastResumed() {
-        SharedStore.setStatus("翻譯緊…")
-        lastSoundAt = Date()
-    }
+    override func broadcastResumed() {}
 
     override func broadcastFinished() {
-        streamer?.stop()
-        streamer = nil
-        SharedStore.setBroadcasting(false)
-        SharedStore.setStatus("廣播已結束")
+        client?.stop()
+        client = nil
     }
 
     override func processSampleBuffer(_ sampleBuffer: CMSampleBuffer,
                                       with sampleBufferType: RPSampleBufferType) {
-        guard sampleBufferType == .audioApp, let streamer else { return }
+        guard sampleBufferType == .audioApp, let client else { return }
         guard let pcm = convertToPCM16kMono(sampleBuffer) else { return }
-        checkSilence(pcm)
-        streamer.send(pcm16: pcm)
-    }
-
-    // MARK: - Silence detection
-
-    private func checkSilence(_ pcm: Data) {
-        var sum: Double = 0
-        let count = pcm.count / 2
-        guard count > 0 else { return }
-        pcm.withUnsafeBytes { raw in
-            let samples = raw.bindMemory(to: Int16.self)
-            for i in 0..<count {
-                let v = Double(samples[i]) / 32768.0
-                sum += v * v
-            }
-        }
-        let rms = (sum / Double(count)).squareRoot()
-        if rms > 0.001 {
-            lastSoundAt = Date()
-            if silenceWarned {
-                silenceWarned = false
-                SharedStore.setStatus("翻譯緊…")
-            }
-        } else if !silenceWarned,
-                  Date().timeIntervalSince(lastSoundAt) > 10,
-                  Date().timeIntervalSince(startedAt) > 10 {
-            silenceWarned = true
-            SharedStore.setStatus("收唔到聲：YouTube 可能擋住廣播捉聲，試下播其他片，或者用手機版")
-        }
+        client.send(pcm: pcm)
     }
 
     // MARK: - Audio conversion
