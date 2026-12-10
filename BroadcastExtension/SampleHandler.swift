@@ -13,6 +13,9 @@ final class SampleHandler: RPBroadcastSampleHandler {
     private var audioBuffers = 0
     private var convertOK = 0
     private var lastNote = "start"
+    private var converter: AVAudioConverter?
+    private var converterSourceFormat: AVAudioFormat?
+    private var outBuffer: AVAudioPCMBuffer?
 
     override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
         let client = LocalAudioClient()
@@ -70,21 +73,25 @@ final class SampleHandler: RPBroadcastSampleHandler {
             into: pcmBuffer.mutableAudioBufferList)
         guard status == noErr else { lastNote = "copyStatus=\(status)"; return nil }
 
-        // Convert to 16kHz mono Float32 (non-interleaved) with
-        // AVAudioConverter. Manual channel indexing broke on interleaved
-        // stereo: floatChannelData[ch][frame] reads the interleaved
-        // stream at the wrong stride, producing double-speed audio that
-        // speech recognition cannot understand.
-        guard let targetFormat = AVAudioFormat(
-            commonFormat: .pcmFormatFloat32, sampleRate: 16000,
-            channels: 1, interleaved: false),
-            let converter = AVAudioConverter(from: format, to: targetFormat)
-        else { lastNote = "noConverter"; return nil }
-        let outCapacity = AVAudioFrameCount(
-            Double(frames) * 16000.0 / format.sampleRate) + 64
-        guard let outBuffer = AVAudioPCMBuffer(
-            pcmFormat: targetFormat, frameCapacity: outCapacity)
+        // Convert to 16kHz mono Float32 (non-interleaved) with a
+        // persistent AVAudioConverter. Manual channel indexing broke on
+        // interleaved stereo (wrong stride -> double-speed audio), and
+        // creating a converter per buffer both loses resampler state
+        // and churns memory in the 50MB extension limit.
+        if converter == nil || converterSourceFormat != format {
+            guard let targetFormat = AVAudioFormat(
+                commonFormat: .pcmFormatFloat32, sampleRate: 16000,
+                channels: 1, interleaved: false),
+                let newConverter = AVAudioConverter(from: format, to: targetFormat)
+            else { lastNote = "noConverter"; return nil }
+            converter = newConverter
+            converterSourceFormat = format
+            outBuffer = AVAudioPCMBuffer(
+                pcmFormat: targetFormat, frameCapacity: 8192)
+        }
+        guard let converter, let outBuffer
         else { lastNote = "noOutBuffer"; return nil }
+        outBuffer.frameLength = 0
         var supplied = false
         var convError: NSError?
         let convStatus = converter.convert(to: outBuffer, error: &convError) { _, outStatus in
@@ -103,12 +110,11 @@ final class SampleHandler: RPBroadcastSampleHandler {
         }
         let outFrames = Int(outBuffer.frameLength)
         guard outFrames > 0 else { lastNote = "convEmpty"; return nil }
-        var out = Data(capacity: outFrames * 2)
+        var int16s = [Int16](repeating: 0, count: outFrames)
         for i in 0..<outFrames {
             let clamped = max(-1.0, min(1.0, samples[i]))
-            var int16 = Int16(clamped * 32767.0).littleEndian
-            withUnsafeBytes(of: &int16) { out.append(contentsOf: $0) }
+            int16s[i] = Int16(clamped * 32767.0).littleEndian
         }
-        return out
+        return int16s.withUnsafeBytes { Data($0) }
     }
 }
