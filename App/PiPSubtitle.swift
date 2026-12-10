@@ -169,8 +169,10 @@ final class PiPSubtitleManager: NSObject, AVPictureInPictureSampleBufferPlayback
             allocator: kCFAllocatorDefault, imageBuffer: pixelBuffer,
             formatDescriptionOut: &formatDescription) == noErr,
               let formatDescription else { return nil }
+        // Duration must cover the gap until the next frame: with 1/30s
+        // the layer showed each subtitle for 33ms then went black.
         var timing = CMSampleTimingInfo(
-            duration: CMTime(value: 1, timescale: 30),
+            duration: CMTime(seconds: 10, preferredTimescale: 600),
             presentationTimeStamp: CMClockGetTime(CMClockGetHostTimeClock()),
             decodeTimeStamp: .invalid)
         var sampleBuffer: CMSampleBuffer?
