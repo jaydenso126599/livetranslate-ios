@@ -159,7 +159,7 @@ struct ContentView: View {
                     .fieldStyle()
                     .onChange(of: model.assemblyKey) { _ in model.keysChanged() }
                 SecureField("DeepL key（連 :fx 尾一齊貼）", text: $model.deeplKey)
-                SecureField("Groq key（AI 潤飾，免費申請，唔填就唔用）", text: $model.geminiKey)
+                SecureField("OpenRouter key（AI 潤飾，免費申請，唔填就唔用）", text: $model.geminiKey)
                     .onChange(of: model.geminiKey) { _ in model.keysChanged() }
                     .fieldStyle()
                     .onChange(of: model.deeplKey) { _ in model.keysChanged() }
