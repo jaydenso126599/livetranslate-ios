@@ -96,6 +96,7 @@ struct ContentView: View {
                     .foregroundColor(.orange)
                 Text("診斷：key \(model.assemblyKey.isEmpty ? "冇" : "有") · 廣播連接 \(model.extensionConnected ? "已連" : "未連") · 音訊幀 \(model.frameCount) · 音量 \(String(format: "%.3f", model.peakRMS)) · ASR \(model.asrStatus)")
                 Text(model.extStats)
+                Text(model.asrDebug)
                     .font(.caption).foregroundColor(.gray)
                 BroadcastPickerView()
                     .frame(height: 54)

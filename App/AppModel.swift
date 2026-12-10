@@ -28,6 +28,7 @@ final class AppModel: ObservableObject {
     @Published var peakRMS: Double = 0
     @Published var asrStatus = "-"
     @Published var extStats = "-"
+    @Published var asrDebug = "-"
 
     init() {
         assemblyKey = KeychainStore.load("assemblyai_key") ?? ""
@@ -89,6 +90,9 @@ final class AppModel: ObservableObject {
                 if let zh { self?.subtitleZh = zh }
                 if let ja { self?.subtitleJa = ja }
             }
+        }
+        st.onDebug = { [weak self] text in
+            Task { @MainActor in self?.asrDebug = text }
         }
         st.onStatus = { [weak self] status in
             Task { @MainActor in
