@@ -23,6 +23,9 @@ final class AssemblyAIStreamer {
     var onDebug: ((String) -> Void)?
     private var turnCount = 0
     private var partialCount = 0
+    private var lastFinalAt = Date()
+    private var lastPartialText = ""
+    private var endpointTimer: Timer?
 
     init(assemblyKey: String, deeplKey: String) {
         self.assemblyKey = assemblyKey
@@ -31,11 +34,27 @@ final class AssemblyAIStreamer {
 
     func start() {
         running = true
+        lastFinalAt = Date()
         connect()
+        // Continuous narration may never pause long enough for the
+        // service to end a turn, so no final (and no Chinese) ever
+        // arrives. Force an endpoint every few seconds when a long
+        // partial is pending.
+        endpointTimer?.invalidate()
+        endpointTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            guard let self, self.running, let task = self.task else { return }
+            if Date().timeIntervalSince(self.lastFinalAt) > 5,
+               self.lastPartialText.count >= 20 {
+                task.send(.string("{\"type\":\"ForceEndpoint\"}")) { _ in }
+                self.lastFinalAt = Date()
+            }
+        }
     }
 
     func stop() {
         running = false
+        endpointTimer?.invalidate()
+        endpointTimer = nil
         if let task {
             task.send(.string("{\"type\":\"Terminate\"}")) { _ in }
             task.cancel(with: .normalClosure, reason: nil)
@@ -130,9 +149,12 @@ final class AssemblyAIStreamer {
             let endOfTurn = json["end_of_turn"] as? Bool ?? false
             if !endOfTurn {
                 partialCount += 1
+                lastPartialText = transcript
                 onDebug?("asr turns=\(turnCount) partials=\(partialCount)")
                 onSubtitle?(nil, transcript)
             } else {
+                lastFinalAt = Date()
+                lastPartialText = ""
                 Task {
                     do {
                         let zh = try await deepl.translate(transcript)
