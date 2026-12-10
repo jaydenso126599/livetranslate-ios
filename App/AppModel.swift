@@ -24,6 +24,9 @@ final class AppModel: ObservableObject {
     private var lastSoundAt = Date()
     private var silenceWarned = false
     @Published var extensionConnected = false
+    @Published var frameCount = 0
+    @Published var peakRMS: Double = 0
+    @Published var asrStatus = "-"
 
     init() {
         assemblyKey = KeychainStore.load("assemblyai_key") ?? ""
@@ -49,6 +52,9 @@ final class AppModel: ObservableObject {
                 self?.isBroadcasting = true
                 self?.lastSoundAt = Date()
                 self?.silenceWarned = false
+                self?.frameCount = 0
+                self?.peakRMS = 0
+                self?.asrStatus = "-"
                 self?.broadcastStatus = "廣播開始，連接緊…"
                 self?.ensureStreamer()
             }
@@ -81,13 +87,17 @@ final class AppModel: ObservableObject {
             }
         }
         st.onStatus = { [weak self] status in
-            Task { @MainActor in self?.broadcastStatus = status }
+            Task { @MainActor in
+                self?.asrStatus = status
+                self?.broadcastStatus = status
+            }
         }
         streamer = st
         st.start()
     }
 
     private func handlePCM(_ pcm: Data) {
+        frameCount += 1
         checkSilence(pcm)
         streamer?.send(pcm16: pcm)
     }
@@ -104,6 +114,7 @@ final class AppModel: ObservableObject {
             }
         }
         let rms = (sum / Double(count)).squareRoot()
+        if rms > peakRMS { peakRMS = rms }
         if rms > 0.001 {
             lastSoundAt = Date()
             if silenceWarned {

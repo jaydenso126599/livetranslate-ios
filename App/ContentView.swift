@@ -94,7 +94,7 @@ struct ContentView: View {
                 Text("3. 戴好藍牙耳機，返去 YouTube 睇直播")
                 Text("睇完記得停止廣播，唔係 AssemblyAI 會繼續計時間。")
                     .foregroundColor(.orange)
-                Text("診斷：key \(model.assemblyKey.isEmpty ? "冇" : "有") · 廣播連接 \(model.extensionConnected ? "已連" : "未連")")
+                Text("診斷：key \(model.assemblyKey.isEmpty ? "冇" : "有") · 廣播連接 \(model.extensionConnected ? "已連" : "未連") · 音訊幀 \(model.frameCount) · 音量 \(String(format: "%.3f", model.peakRMS)) · ASR \(model.asrStatus)")
                     .font(.caption).foregroundColor(.gray)
                 BroadcastPickerView()
                     .frame(height: 54)
