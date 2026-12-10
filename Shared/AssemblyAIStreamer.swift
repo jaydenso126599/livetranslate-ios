@@ -49,7 +49,7 @@ final class AssemblyAIStreamer {
         pending.append(pcm16)
         // Drop backlog under pressure to respect the extension memory limit.
         if pending.count > 160_000 { pending.removeFirst(pending.count - 160_000) }
-        guard pending.count >= 3_200, let task else {
+        guard pending.count >= 1_600, let task else {
             lock.unlock()
             return
         }
@@ -73,6 +73,11 @@ final class AssemblyAIStreamer {
             URLQueryItem(name: "speech_model", value: "assemblyai-stt-3-7-realtime"),
             URLQueryItem(name: "mode", value: "balanced"),
             URLQueryItem(name: "include_partial_turns", value: "true"),
+            // Cut end-of-turn wait so finals (and Chinese subtitles)
+            // land sooner; defaults wait up to ~2.4s of silence.
+            URLQueryItem(name: "max_turn_silence", value: "1200"),
+            URLQueryItem(name: "min_end_of_turn_silence_when_confident", value: "160"),
+            URLQueryItem(name: "end_of_turn_confidence_threshold", value: "0.4"),
             URLQueryItem(name: "keyterms_prompt", value: terms),
         ]
         guard let url = components.url else { return }
