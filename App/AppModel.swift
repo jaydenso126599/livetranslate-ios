@@ -33,7 +33,14 @@ final class AppModel: ObservableObject {
     init() {
         assemblyKey = KeychainStore.load("assemblyai_key") ?? ""
         deeplKey = KeychainStore.load("deepl_key") ?? ""
-        email = UserDefaults.standard.string(forKey: "login_email") ?? ""
+        // v2.4: login email lives in the Keychain too (survives
+        // deletion via iCloud Keychain); UserDefaults is the
+        // pre-v2.4 fallback.
+        email = KeychainStore.load("login_email")
+            ?? UserDefaults.standard.string(forKey: "login_email") ?? ""
+        if !email.isEmpty, KeychainStore.load("login_email") == nil {
+            KeychainStore.save(email, for: "login_email")
+        }
         if let raw = KeychainStore.load("supabase_session"),
            let data = raw.data(using: .utf8),
            let saved = try? JSONDecoder().decode(SupabaseClient.Session.self, from: data) {
@@ -160,7 +167,8 @@ final class AppModel: ObservableObject {
                     : try await supabase.signIn(email: email, password: password)
                 session = s
                 accountEmail = s.email
-                UserDefaults.standard.set(email, forKey: "login_email")
+                KeychainStore.save(email, for: "login_email")
+                UserDefaults.standard.set(email, for: "login_email")
                 persistSession()
                 syncStatus = "已登入：\(s.email)，自動同步緊…"
                 await autoSync()
