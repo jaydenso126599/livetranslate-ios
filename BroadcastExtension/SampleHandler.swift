@@ -1,5 +1,6 @@
 import ReplayKit
 import CoreMedia
+import AVFoundation
 import Foundation
 
 /// Broadcast Upload Extension: receives app audio from ReplayKit, converts
@@ -48,76 +49,59 @@ final class SampleHandler: RPBroadcastSampleHandler {
 
     // MARK: - Audio conversion
 
-    /// Convert an app-audio CMSampleBuffer (typically 44.1/48kHz stereo
-    /// Float32 or Int16) to 16kHz mono PCM16 with linear resampling.
+    /// Convert an app-audio CMSampleBuffer to 16kHz mono PCM16.
+    /// Uses CMSampleBufferCopyPCMDataIntoAudioBufferList into an
+    /// AVAudioPCMBuffer (the retained-block-buffer list call returned
+    /// -12737 on device).
     private func convertToPCM16kMono(_ sampleBuffer: CMSampleBuffer) -> Data? {
         guard let formatDesc = CMSampleBufferGetFormatDescription(sampleBuffer),
-              let asbdPtr = CMAudioFormatDescriptionGetStreamBasicDescription(formatDesc)
+              let format = AVAudioFormat(cmAudioFormatDescription: formatDesc)
         else { lastNote = "noFormat"; return nil }
-        let asbd = asbdPtr.pointee
-        lastNote = "rate=\(Int(asbd.mSampleRate)) ch=\(asbd.mChannelsPerFrame) bits=\(asbd.mBitsPerChannel) flags=\(asbd.mFormatFlags)"
-        let sourceRate = asbd.mSampleRate
-        let channels = max(1, Int(asbd.mChannelsPerFrame))
-        let isFloat = asbd.mFormatFlags & kAudioFormatFlagIsFloat != 0
-        let isNonInterleaved = asbd.mFormatFlags & kAudioFormatFlagIsNonInterleaved != 0
-        let bytesPerSample = max(1, Int(asbd.mBitsPerChannel) / 8)
+        let frames = CMSampleBufferGetNumSamples(sampleBuffer)
+        guard frames > 0 else { lastNote = "noFrames"; return nil }
+        lastNote = "rate=\(Int(format.sampleRate)) ch=\(format.channelCount) fmt=\(format.commonFormat.rawValue) inter=\(format.isInterleaved)"
 
-        var blockBuffer: CMBlockBuffer?
-        // Non-interleaved audio needs one AudioBuffer per channel; a
-        // single-buffer list makes the call fail with ArrayTooSmall.
-        let bufferListSize = MemoryLayout<AudioBufferList>.offset(
-            of: \.mBuffers)! + channels * MemoryLayout<AudioBuffer>.size
-        let rawList = UnsafeMutableRawPointer.allocate(
-            byteCount: bufferListSize,
-            alignment: MemoryLayout<AudioBufferList>.alignment)
-        defer { rawList.deallocate() }
-        let ablPtr = rawList.bindMemory(to: AudioBufferList.self, capacity: 1)
-        ablPtr.pointee.mNumberBuffers = UInt32(channels)
-        let bufferListPtr = UnsafeMutableAudioBufferListPointer(ablPtr)
-        let status = CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(
-            sampleBuffer, bufferListSizeNeededOut: nil,
-            bufferListOut: ablPtr,
-            bufferListSize: bufferListSize,
-            blockBufferAllocator: kCFAllocatorDefault,
-            blockBufferMemoryAllocator: kCFAllocatorDefault,
-            flags: 0, blockBufferOut: &blockBuffer)
-        guard status == noErr else { lastNote = "ablStatus=\(status)"; return nil }
-
-        let buffers = bufferListPtr
-        guard let first = buffers.first, let firstData = first.mData else { lastNote = "noData nbuf=\(buffers.count)"; return nil }
-        let frames: Int
-        if isNonInterleaved {
-            frames = Int(first.mDataByteSize) / bytesPerSample
-        } else {
-            frames = Int(first.mDataByteSize) / (bytesPerSample * channels)
-        }
-        guard frames > 0 else { return nil }
+        guard let pcmBuffer = AVAudioPCMBuffer(
+            pcmFormat: format, frameCapacity: AVAudioFrameCount(frames))
+        else { lastNote = "noPCMBuffer"; return nil }
+        pcmBuffer.frameLength = AVAudioFrameCount(frames)
+        let status = CMSampleBufferCopyPCMDataIntoAudioBufferList(
+            sampleBuffer, at: 0, frameCount: Int32(frames),
+            into: pcmBuffer.mutableAudioBufferList)
+        guard status == noErr else { lastNote = "copyStatus=\(status)"; return nil }
 
         // Downmix to mono Float samples in [-1, 1].
+        let channels = Int(format.channelCount)
         var mono = [Float](repeating: 0, count: frames)
-        func sample(channel: Int, frame: Int) -> Float {
-            let buffer = isNonInterleaved && channel < buffers.count
-                ? buffers[channel] : first
-            guard let base = buffer.mData else { return 0 }
-            let index = isNonInterleaved ? frame : frame * channels + channel
-            if isFloat {
-                return base.assumingMemoryBound(to: Float.self)[index]
-            } else if bytesPerSample == 2 {
-                return Float(base.assumingMemoryBound(to: Int16.self)[index]) / 32768.0
-            } else if bytesPerSample == 4 {
-                return Float(base.assumingMemoryBound(to: Int32.self)[index])
-                    / 2147483648.0
+        if let floatData = pcmBuffer.floatChannelData {
+            for frame in 0..<frames {
+                var sum: Float = 0
+                for ch in 0..<channels { sum += floatData[ch][frame] }
+                mono[frame] = sum / Float(channels)
             }
-            _ = firstData
-            return 0
-        }
-        for frame in 0..<frames {
-            var sum: Float = 0
-            for ch in 0..<channels { sum += sample(channel: ch, frame: frame) }
-            mono[frame] = sum / Float(channels)
+        } else if let int16Data = pcmBuffer.int16ChannelData {
+            for frame in 0..<frames {
+                var sum: Float = 0
+                for ch in 0..<channels {
+                    sum += Float(int16Data[ch][frame]) / 32768.0
+                }
+                mono[frame] = sum / Float(channels)
+            }
+        } else if let int32Data = pcmBuffer.int32ChannelData {
+            for frame in 0..<frames {
+                var sum: Float = 0
+                for ch in 0..<channels {
+                    sum += Float(int32Data[ch][frame]) / 2147483648.0
+                }
+                mono[frame] = sum / Float(channels)
+            }
+        } else {
+            lastNote = "noChannelData fmt=\(format.commonFormat.rawValue)"
+            return nil
         }
 
         // Linear resample to 16kHz and quantize to Int16.
+        let sourceRate = format.sampleRate
         let targetRate = 16000.0
         let outFrames = Int(Double(frames) * targetRate / sourceRate)
         guard outFrames > 0 else { return nil }
