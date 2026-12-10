@@ -20,6 +20,9 @@ final class AssemblyAIStreamer {
 
     var onSubtitle: ((_ zh: String?, _ ja: String?) -> Void)?
     var onStatus: ((String) -> Void)?
+    var onDebug: ((String) -> Void)?
+    private var turnCount = 0
+    private var partialCount = 0
 
     init(assemblyKey: String, deeplKey: String) {
         self.assemblyKey = assemblyKey
@@ -112,11 +115,17 @@ final class AssemblyAIStreamer {
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let type = json["type"] as? String else { return }
         if type == "Turn" {
+            turnCount += 1
             guard let transcript = (json["transcript"] as? String)?
                 .trimmingCharacters(in: .whitespacesAndNewlines),
-                  !transcript.isEmpty else { return }
+                  !transcript.isEmpty else {
+                onDebug?("asr turns=\(turnCount) partials=\(partialCount) empty")
+                return
+            }
             let endOfTurn = json["end_of_turn"] as? Bool ?? false
             if !endOfTurn {
+                partialCount += 1
+                onDebug?("asr turns=\(turnCount) partials=\(partialCount)")
                 onSubtitle?(nil, transcript)
             } else {
                 Task {
@@ -131,6 +140,7 @@ final class AssemblyAIStreamer {
                 }
             }
         } else if type == "Begin" {
+            onDebug?("asr begin turns=0")
             onStatus?("翻譯緊…開 YouTube 直播就得")
         } else if type.lowercased() == "error" {
             let err = json["error"] as? String ?? text
