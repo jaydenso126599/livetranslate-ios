@@ -22,6 +22,7 @@ final class AssemblyAIStreamer {
     ]
 
     var onSubtitle: ((_ zh: String?, _ ja: String?) -> Void)?
+    var polishEnabled = true
     var onStatus: ((String) -> Void)?
     var onDebug: ((String) -> Void)?
     private var turnCount = 0
@@ -177,7 +178,7 @@ final class AssemblyAIStreamer {
                         onStatus?("翻譯緊…")
                         self.contextPairs.append((ja: transcript, zh: zh))
                         if self.contextPairs.count > 5 { self.contextPairs.removeFirst() }
-                        if let gemini = self.gemini {
+                        if self.polishEnabled, let gemini = self.gemini {
                             if let polished = try? await gemini.polish(
                                 ja: transcript, deeplZh: zh, context: contextSnapshot),
                                !polished.isEmpty, self.latestFinalJa == transcript {
