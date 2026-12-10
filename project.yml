@@ -27,6 +27,8 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: LiveTranslate
+        CFBundleVersion: "2"
+        CFBundleShortVersionString: "1.1"
         UILaunchStoryboardName: ""
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: true
