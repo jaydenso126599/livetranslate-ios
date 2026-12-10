@@ -34,7 +34,7 @@ struct ContentView: View {
                 Text("直播翻譯")
                     .font(.largeTitle.bold())
                     .foregroundColor(.white)
-                Text("iPad 版 · 藍牙耳機 · 後台捉聲 · 唔使開電腦")
+                Text("iPad 版 · 藍牙耳機 · 後台捉聲 · 唔使開電腦 · v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"))")
                     .font(.subheadline)
                     .foregroundColor(.gray)
             }
