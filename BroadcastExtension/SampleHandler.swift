@@ -47,17 +47,23 @@ final class SampleHandler: RPBroadcastSampleHandler {
         let bytesPerSample = max(1, Int(asbd.mBitsPerChannel) / 8)
 
         var blockBuffer: CMBlockBuffer?
-        var bufferList = AudioBufferList()
+        // Non-interleaved audio needs one AudioBuffer per channel; a
+        // single-buffer list makes the call fail with ArrayTooSmall.
+        let bufferListPtr = UnsafeMutableAudioBufferListPointer.allocate(
+            maximumBuffers: channels)
+        defer { bufferListPtr.unsafeMutablePointer.deallocate() }
+        let bufferListSize = MemoryLayout<AudioBufferList>.size
+            + (channels - 1) * MemoryLayout<AudioBuffer>.size
         let status = CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(
             sampleBuffer, bufferListSizeNeededOut: nil,
-            bufferListOut: &bufferList,
-            bufferListSize: MemoryLayout<AudioBufferList>.size,
+            bufferListOut: bufferListPtr.unsafeMutablePointer,
+            bufferListSize: bufferListSize,
             blockBufferAllocator: kCFAllocatorDefault,
             blockBufferMemoryAllocator: kCFAllocatorDefault,
             flags: 0, blockBufferOut: &blockBuffer)
         guard status == noErr else { return nil }
 
-        let buffers = UnsafeMutableAudioBufferListPointer(&bufferList)
+        let buffers = bufferListPtr
         guard let first = buffers.first, let firstData = first.mData else { return nil }
         let frames: Int
         if isNonInterleaved {
