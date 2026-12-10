@@ -168,7 +168,7 @@ final class AppModel: ObservableObject {
                 session = s
                 accountEmail = s.email
                 KeychainStore.save(email, for: "login_email")
-                UserDefaults.standard.set(email, for: "login_email")
+                UserDefaults.standard.set(email, forKey: "login_email")
                 persistSession()
                 syncStatus = "已登入：\(s.email)，自動同步緊…"
                 await autoSync()

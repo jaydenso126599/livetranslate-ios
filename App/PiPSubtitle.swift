@@ -114,7 +114,9 @@ final class PiPSubtitleManager: NSObject, AVPictureInPictureSampleBufferPlayback
     }
 
     private func render(zh: String, ja: String) {
-        let size = CGSize(width: 1280, height: 360)
+        // Taller frame so the PiP window itself is bigger, with larger
+        // type to match.
+        let size = CGSize(width: 1280, height: 520)
         guard let buffer = makeSampleBuffer(zh: zh, ja: ja, size: size) else {
             onDebug?("pip makeBuffer failed")
             return
@@ -161,17 +163,17 @@ final class PiPSubtitleManager: NSObject, AVPictureInPictureSampleBufferPlayback
         let style = NSMutableParagraphStyle()
         style.alignment = .center
         (zh as NSString).draw(
-            in: CGRect(x: 40, y: 50, width: size.width - 80, height: 180),
+            in: CGRect(x: 40, y: 60, width: size.width - 80, height: 280),
             withAttributes: [
-                .font: UIFont.boldSystemFont(ofSize: 64),
+                .font: UIFont.boldSystemFont(ofSize: 84),
                 .foregroundColor: UIColor.white,
                 .paragraphStyle: style,
             ])
         if !ja.isEmpty {
             (ja as NSString).draw(
-                in: CGRect(x: 40, y: 250, width: size.width - 80, height: 90),
+                in: CGRect(x: 40, y: 370, width: size.width - 80, height: 120),
                 withAttributes: [
-                    .font: UIFont.systemFont(ofSize: 36),
+                    .font: UIFont.systemFont(ofSize: 46),
                     .foregroundColor: UIColor.lightGray,
                     .paragraphStyle: style,
                 ])
