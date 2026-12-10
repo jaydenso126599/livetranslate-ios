@@ -23,6 +23,18 @@ final class PiPSubtitleManager: NSObject, AVPictureInPictureSampleBufferPlayback
         displayLayer.videoGravity = .resizeAspect
         displayLayer.frame = view.bounds
         view.layer.addSublayer(displayLayer)
+        // Without a running timebase the layer never presents frames
+        // (PiP stays black) even though buffers are enqueued.
+        var timebase: CMTimebase?
+        CMTimebaseCreateWithSourceClock(
+            allocator: kCFAllocatorDefault,
+            sourceClock: CMClockGetHostTimeClock(),
+            timebaseOut: &timebase)
+        if let timebase {
+            CMTimebaseSetTime(timebase, time: CMClockGetTime(CMClockGetHostTimeClock()))
+            CMTimebaseSetRate(timebase, rate: 1.0)
+            displayLayer.controlTimebase = timebase
+        }
         let source = AVPictureInPictureController.ContentSource(
             sampleBufferDisplayLayer: displayLayer, playbackDelegate: self)
         pipController = AVPictureInPictureController(contentSource: source)
@@ -36,13 +48,24 @@ final class PiPSubtitleManager: NSObject, AVPictureInPictureSampleBufferPlayback
 
     private var silentPlayer: AVAudioPlayer?
 
+    private var refreshTimer: Timer?
+
     func start() {
         render(zh: lastZh.isEmpty ? "等緊字幕…" : lastZh, ja: lastJa)
         startSilentKeepAlive()
         pipController?.startPictureInPicture()
+        // Re-enqueue the current frame periodically so PiP always has a
+        // fresh buffer to present.
+        refreshTimer?.invalidate()
+        refreshTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            self.render(zh: self.lastZh.isEmpty ? "等緊字幕…" : self.lastZh, ja: self.lastJa)
+        }
     }
 
     func stop() {
+        refreshTimer?.invalidate()
+        refreshTimer = nil
         silentPlayer?.stop()
         silentPlayer = nil
         pipController?.stopPictureInPicture()
