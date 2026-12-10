@@ -13,6 +13,8 @@ final class PiPSubtitleManager: NSObject, AVPictureInPictureSampleBufferPlayback
     private var lastRendered = ""
     private var lastZh = ""
     private var lastJa = ""
+    private var enqueueCount = 0
+    var onDebug: ((String) -> Void)?
 
     var isPossible: Bool { AVPictureInPictureController.isPictureInPictureSupported() }
     var isActive: Bool { pipController?.isPictureInPictureActive ?? false }
@@ -54,10 +56,11 @@ final class PiPSubtitleManager: NSObject, AVPictureInPictureSampleBufferPlayback
         render(zh: lastZh.isEmpty ? "等緊字幕…" : lastZh, ja: lastJa)
         startSilentKeepAlive()
         pipController?.startPictureInPicture()
-        // Re-enqueue the current frame periodically so PiP always has a
-        // fresh buffer to present.
+        // Enqueue frames continuously (10fps) while PiP is active: the
+        // display layer only presents buffers whose timestamps the
+        // timebase reaches, so a steady stream keeps the window live.
         refreshTimer?.invalidate()
-        refreshTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+        refreshTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
             guard let self else { return }
             self.render(zh: self.lastZh.isEmpty ? "等緊字幕…" : self.lastZh, ja: self.lastJa)
         }
@@ -137,9 +140,17 @@ final class PiPSubtitleManager: NSObject, AVPictureInPictureSampleBufferPlayback
                     withAttributes: jaAttrs)
             }
         }
-        guard let buffer = makeSampleBuffer(from: image, size: size) else { return }
+        guard let buffer = makeSampleBuffer(from: image, size: size) else {
+            onDebug?("pip makeBuffer failed")
+            return
+        }
         if displayLayer.status == .failed { displayLayer.flush() }
         displayLayer.enqueue(buffer)
+        enqueueCount += 1
+        if enqueueCount % 20 == 0 {
+            let err = displayLayer.error?.localizedDescription ?? "none"
+            onDebug?("pip enq=\(enqueueCount) status=\(displayLayer.status.rawValue) err=\(err) active=\(isActive)")
+        }
     }
 
     private func makeSampleBuffer(from image: UIImage, size: CGSize) -> CMSampleBuffer? {
@@ -169,11 +180,17 @@ final class PiPSubtitleManager: NSObject, AVPictureInPictureSampleBufferPlayback
             allocator: kCFAllocatorDefault, imageBuffer: pixelBuffer,
             formatDescriptionOut: &formatDescription) == noErr,
               let formatDescription else { return nil }
-        // Duration must cover the gap until the next frame: with 1/30s
-        // the layer showed each subtitle for 33ms then went black.
+        // Timestamp slightly in the past on the layer's own timebase so
+        // the frame is due immediately.
+        let now: CMTime
+        if let timebase = displayLayer.controlTimebase {
+            now = CMTimebaseGetTime(timebase)
+        } else {
+            now = CMClockGetTime(CMClockGetHostTimeClock())
+        }
         var timing = CMSampleTimingInfo(
-            duration: CMTime(seconds: 10, preferredTimescale: 600),
-            presentationTimeStamp: CMClockGetTime(CMClockGetHostTimeClock()),
+            duration: CMTime(seconds: 1, preferredTimescale: 600),
+            presentationTimeStamp: CMTimeSubtract(now, CMTime(seconds: 0.05, preferredTimescale: 600)),
             decodeTimeStamp: .invalid)
         var sampleBuffer: CMSampleBuffer?
         guard CMSampleBufferCreateReadyWithImageBuffer(
@@ -182,9 +199,14 @@ final class PiPSubtitleManager: NSObject, AVPictureInPictureSampleBufferPlayback
             sampleBufferOut: &sampleBuffer) == noErr else { return nil }
         if let sampleBuffer,
            let attachments = CMSampleBufferGetSampleAttachmentsArray(
-               sampleBuffer, createIfNecessary: true) as? [NSMutableDictionary],
-           let first = attachments.first {
-            first[kCMSampleAttachmentKey_DisplayImmediately as String] = true
+               sampleBuffer, createIfNecessary: true),
+           CFArrayGetCount(attachments) > 0 {
+            let first = unsafeBitCast(
+                CFArrayGetValueAtIndex(attachments, 0), to: CFMutableDictionary.self)
+            CFDictionarySetValue(
+                first,
+                Unmanaged.passUnretained(kCMSampleAttachmentKey_DisplayImmediately).toOpaque(),
+                Unmanaged.passUnretained(kCFBooleanTrue).toOpaque())
         }
         return sampleBuffer
     }
