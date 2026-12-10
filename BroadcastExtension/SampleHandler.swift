@@ -8,6 +8,10 @@ import Foundation
 /// SideStore free signing, so no shared container is used).
 final class SampleHandler: RPBroadcastSampleHandler {
     private var client: LocalAudioClient?
+    private var totalBuffers = 0
+    private var audioBuffers = 0
+    private var convertOK = 0
+    private var lastNote = "start"
 
     override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
         let client = LocalAudioClient()
@@ -26,9 +30,20 @@ final class SampleHandler: RPBroadcastSampleHandler {
 
     override func processSampleBuffer(_ sampleBuffer: CMSampleBuffer,
                                       with sampleBufferType: RPSampleBufferType) {
+        totalBuffers += 1
+        if totalBuffers % 100 == 0 { sendStats() }
         guard sampleBufferType == .audioApp, let client else { return }
-        guard let pcm = convertToPCM16kMono(sampleBuffer) else { return }
+        audioBuffers += 1
+        guard let pcm = convertToPCM16kMono(sampleBuffer) else {
+            if audioBuffers % 20 == 0 { sendStats() }
+            return
+        }
+        convertOK += 1
         client.send(pcm: pcm)
+    }
+
+    private func sendStats() {
+        client?.sendStats("ext total=\(totalBuffers) audio=\(audioBuffers) ok=\(convertOK) \(lastNote)")
     }
 
     // MARK: - Audio conversion
@@ -38,8 +53,9 @@ final class SampleHandler: RPBroadcastSampleHandler {
     private func convertToPCM16kMono(_ sampleBuffer: CMSampleBuffer) -> Data? {
         guard let formatDesc = CMSampleBufferGetFormatDescription(sampleBuffer),
               let asbdPtr = CMAudioFormatDescriptionGetStreamBasicDescription(formatDesc)
-        else { return nil }
+        else { lastNote = "noFormat"; return nil }
         let asbd = asbdPtr.pointee
+        lastNote = "rate=\(Int(asbd.mSampleRate)) ch=\(asbd.mChannelsPerFrame) bits=\(asbd.mBitsPerChannel) flags=\(asbd.mFormatFlags)"
         let sourceRate = asbd.mSampleRate
         let channels = max(1, Int(asbd.mChannelsPerFrame))
         let isFloat = asbd.mFormatFlags & kAudioFormatFlagIsFloat != 0
@@ -65,10 +81,10 @@ final class SampleHandler: RPBroadcastSampleHandler {
             blockBufferAllocator: kCFAllocatorDefault,
             blockBufferMemoryAllocator: kCFAllocatorDefault,
             flags: 0, blockBufferOut: &blockBuffer)
-        guard status == noErr else { return nil }
+        guard status == noErr else { lastNote = "ablStatus=\(status)"; return nil }
 
         let buffers = bufferListPtr
-        guard let first = buffers.first, let firstData = first.mData else { return nil }
+        guard let first = buffers.first, let firstData = first.mData else { lastNote = "noData nbuf=\(buffers.count)"; return nil }
         let frames: Int
         if isNonInterleaved {
             frames = Int(first.mDataByteSize) / bytesPerSample
