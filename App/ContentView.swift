@@ -87,6 +87,17 @@ struct ContentView: View {
             }
             .buttonStyle(.borderedProminent)
             .tint(.red)
+            Button {
+                model.aiPolishOn.toggle()
+            } label: {
+                Label(model.aiPolishOn ? "AI 潤飾：開（字幕會自動變自然）" : "AI 潤飾：關（只用 DeepL 快版）",
+                      systemImage: model.aiPolishOn ? "sparkles" : "sparkles.slash")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+            }
+            .buttonStyle(.bordered)
+            .tint(model.aiPolishOn ? .green : .gray)
         }
     }
 

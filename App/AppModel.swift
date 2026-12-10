@@ -6,6 +6,12 @@ final class AppModel: ObservableObject {
     @Published var assemblyKey: String = ""
     @Published var deeplKey: String = ""
     @Published var geminiKey: String = ""
+    @Published var aiPolishOn: Bool = UserDefaults.standard.object(forKey: "ai_polish_on") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(aiPolishOn, forKey: "ai_polish_on")
+            streamer?.polishEnabled = aiPolishOn
+        }
+    }
     @Published var email: String = ""
     @Published var password: String = ""
     @Published var passphrase: String = ""
@@ -109,6 +115,7 @@ final class AppModel: ObservableObject {
                 self?.broadcastStatus = status
             }
         }
+        st.polishEnabled = aiPolishOn
         streamer = st
         st.start()
     }
