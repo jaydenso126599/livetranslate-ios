@@ -115,32 +115,7 @@ final class PiPSubtitleManager: NSObject, AVPictureInPictureSampleBufferPlayback
 
     private func render(zh: String, ja: String) {
         let size = CGSize(width: 1280, height: 360)
-        let renderer = UIGraphicsImageRenderer(size: size)
-        let image = renderer.image { ctx in
-            UIColor.black.withAlphaComponent(0.85).setFill()
-            ctx.fill(CGRect(origin: .zero, size: size))
-            let zhStyle = NSMutableParagraphStyle()
-            zhStyle.alignment = .center
-            let zhAttrs: [NSAttributedString.Key: Any] = [
-                .font: UIFont.boldSystemFont(ofSize: 64),
-                .foregroundColor: UIColor.white,
-                .paragraphStyle: zhStyle,
-            ]
-            (zh as NSString).draw(
-                in: CGRect(x: 40, y: 60, width: size.width - 80, height: 170),
-                withAttributes: zhAttrs)
-            if !ja.isEmpty {
-                let jaAttrs: [NSAttributedString.Key: Any] = [
-                    .font: UIFont.systemFont(ofSize: 36),
-                    .foregroundColor: UIColor.lightGray,
-                    .paragraphStyle: zhStyle,
-                ]
-                (ja as NSString).draw(
-                    in: CGRect(x: 40, y: 250, width: size.width - 80, height: 90),
-                    withAttributes: jaAttrs)
-            }
-        }
-        guard let buffer = makeSampleBuffer(from: image, size: size) else {
+        guard let buffer = makeSampleBuffer(zh: zh, ja: ja, size: size) else {
             onDebug?("pip makeBuffer failed")
             return
         }
@@ -153,11 +128,14 @@ final class PiPSubtitleManager: NSObject, AVPictureInPictureSampleBufferPlayback
         }
     }
 
-    private func makeSampleBuffer(from image: UIImage, size: CGSize) -> CMSampleBuffer? {
+    /// Draw text directly into the pixel buffer (no UIImage round-trip,
+    /// which produced black frames) and report a centre-pixel sample.
+    private func makeSampleBuffer(zh: String, ja: String, size: CGSize) -> CMSampleBuffer? {
         var pixelBuffer: CVPixelBuffer?
         let attrs: [String: Any] = [
             kCVPixelBufferCGImageCompatibilityKey as String: true,
             kCVPixelBufferCGBitmapContextCompatibilityKey as String: true,
+            kCVPixelBufferIOSurfacePropertiesKey as String: [:],
         ]
         guard CVPixelBufferCreate(kCFAllocatorDefault, Int(size.width), Int(size.height),
                                   kCVPixelFormatType_32ARGB, attrs as CFDictionary,
@@ -171,9 +149,41 @@ final class PiPSubtitleManager: NSObject, AVPictureInPictureSampleBufferPlayback
             bitsPerComponent: 8,
             bytesPerRow: CVPixelBufferGetBytesPerRow(pixelBuffer),
             space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue),
-              let cgImage = image.cgImage else { return nil }
-        context.draw(cgImage, in: CGRect(origin: .zero, size: size))
+            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
+                | CGBitmapInfo.byteOrder32Big.rawValue)
+        else { return nil }
+        // Flip to UIKit-style top-left coordinates for text drawing.
+        context.translateBy(x: 0, y: size.height)
+        context.scaleBy(x: 1, y: -1)
+        UIGraphicsPushContext(context)
+        UIColor.black.setFill()
+        UIRectFill(CGRect(origin: .zero, size: size))
+        let style = NSMutableParagraphStyle()
+        style.alignment = .center
+        (zh as NSString).draw(
+            in: CGRect(x: 40, y: 50, width: size.width - 80, height: 180),
+            withAttributes: [
+                .font: UIFont.boldSystemFont(ofSize: 64),
+                .foregroundColor: UIColor.white,
+                .paragraphStyle: style,
+            ])
+        if !ja.isEmpty {
+            (ja as NSString).draw(
+                in: CGRect(x: 40, y: 250, width: size.width - 80, height: 90),
+                withAttributes: [
+                    .font: UIFont.systemFont(ofSize: 36),
+                    .foregroundColor: UIColor.lightGray,
+                    .paragraphStyle: style,
+                ])
+        }
+        UIGraphicsPopContext()
+        if enqueueCount % 20 == 0,
+           let base = CVPixelBufferGetBaseAddress(pixelBuffer) {
+            let row = CVPixelBufferGetBytesPerRow(pixelBuffer)
+            let p = base.advanced(by: row * 120 + 640 * 4)
+                .assumingMemoryBound(to: UInt8.self)
+            onDebug?("pip px=\(p[0]),\(p[1]),\(p[2]),\(p[3]) enq=\(enqueueCount)")
+        }
 
         var formatDescription: CMVideoFormatDescription?
         guard CMVideoFormatDescriptionCreateForImageBuffer(
