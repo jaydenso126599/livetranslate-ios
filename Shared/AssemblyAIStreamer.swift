@@ -38,15 +38,23 @@ final class AssemblyAIStreamer {
         connect()
         // Continuous narration may never pause long enough for the
         // service to end a turn, so no final (and no Chinese) ever
-        // arrives. Force an endpoint every few seconds when a long
-        // partial is pending.
+        // arrives. Force an endpoint when a long partial is pending:
+        // sooner if the partial already ends a sentence, otherwise
+        // after ~4s so subtitles stay near the ~3s target instead
+        // of drifting to 5s+.
         endpointTimer?.invalidate()
-        endpointTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+        endpointTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             guard let self, self.running, let task = self.task else { return }
-            if Date().timeIntervalSince(self.lastFinalAt) > 5,
-               self.lastPartialText.count >= 20 {
+            let waited = Date().timeIntervalSince(self.lastFinalAt)
+            let partial = self.lastPartialText
+            let endsSentence = partial.hasSuffix("。") || partial.hasSuffix("！")
+                || partial.hasSuffix("？") || partial.hasSuffix("…")
+            let shouldForce = (waited > 2.5 && endsSentence && partial.count >= 8)
+                || (waited > 4 && partial.count >= 18)
+            if shouldForce {
                 task.send(.string("{\"type\":\"ForceEndpoint\"}")) { _ in }
                 self.lastFinalAt = Date()
+                self.lastPartialText = ""
             }
         }
     }
