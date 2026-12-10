@@ -7,6 +7,9 @@ import Foundation
 final class AssemblyAIStreamer {
     private let assemblyKey: String
     private let deepl: DeepLClient
+    private let gemini: GeminiClient?
+    private var contextPairs: [(ja: String, zh: String)] = []
+    private var latestFinalJa = ""
     private var task: URLSessionWebSocketTask?
     private var running = false
     private var pending = Data()
@@ -27,9 +30,11 @@ final class AssemblyAIStreamer {
     private var lastPartialText = ""
     private var endpointTimer: Timer?
 
-    init(assemblyKey: String, deeplKey: String) {
+    init(assemblyKey: String, deeplKey: String, geminiKey: String = "") {
         self.assemblyKey = assemblyKey
         self.deepl = DeepLClient(apiKey: deeplKey)
+        let g = geminiKey.trimmingCharacters(in: .whitespaces)
+        self.gemini = g.isEmpty ? nil : GeminiClient(apiKey: g)
     }
 
     func start() {
@@ -163,11 +168,25 @@ final class AssemblyAIStreamer {
             } else {
                 lastFinalAt = Date()
                 lastPartialText = ""
+                latestFinalJa = transcript
+                let contextSnapshot = contextPairs
                 Task {
                     do {
                         let zh = try await deepl.translate(transcript)
                         onSubtitle?(zh, transcript)
                         onStatus?("翻譯緊…")
+                        self.contextPairs.append((ja: transcript, zh: zh))
+                        if self.contextPairs.count > 5 { self.contextPairs.removeFirst() }
+                        if let gemini = self.gemini {
+                            if let polished = try? await gemini.polish(
+                                ja: transcript, deeplZh: zh, context: contextSnapshot),
+                               !polished.isEmpty, self.latestFinalJa == transcript {
+                                self.onSubtitle?(polished, transcript)
+                                if let i = self.contextPairs.lastIndex(where: { $0.ja == transcript }) {
+                                    self.contextPairs[i].zh = polished
+                                }
+                            }
+                        }
                     } catch {
                         onSubtitle?(transcript, transcript)
                         onStatus?("翻譯出錯：\(error.localizedDescription)")

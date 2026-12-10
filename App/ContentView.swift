@@ -159,6 +159,8 @@ struct ContentView: View {
                     .fieldStyle()
                     .onChange(of: model.assemblyKey) { _ in model.keysChanged() }
                 SecureField("DeepL key（連 :fx 尾一齊貼）", text: $model.deeplKey)
+                SecureField("OpenRouter key（AI 潤飾，免費申請，唔填就唔用）", text: $model.geminiKey)
+                    .onChange(of: model.geminiKey) { _ in model.keysChanged() }
                     .fieldStyle()
                     .onChange(of: model.deeplKey) { _ in model.keysChanged() }
                 Text("登入同步之後會自動填返，唔使手動貼。Key 只存喺呢部 iPad，同步上雲端嗰陣係加密咗嘅。")

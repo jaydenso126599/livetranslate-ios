@@ -5,6 +5,7 @@ import SwiftUI
 final class AppModel: ObservableObject {
     @Published var assemblyKey: String = ""
     @Published var deeplKey: String = ""
+    @Published var geminiKey: String = ""
     @Published var email: String = ""
     @Published var password: String = ""
     @Published var passphrase: String = ""
@@ -33,6 +34,7 @@ final class AppModel: ObservableObject {
     init() {
         assemblyKey = KeychainStore.load("assemblyai_key") ?? ""
         deeplKey = KeychainStore.load("deepl_key") ?? ""
+        geminiKey = KeychainStore.load("gemini_key") ?? ""
         // v2.4: login email lives in the Keychain too (survives
         // deletion via iCloud Keychain); UserDefaults is the
         // pre-v2.4 fallback.
@@ -91,7 +93,7 @@ final class AppModel: ObservableObject {
             broadcastStatus = "未有 API key：登入同步或者填 key，再重新開始廣播"
             return
         }
-        let st = AssemblyAIStreamer(assemblyKey: a, deeplKey: d)
+        let st = AssemblyAIStreamer(assemblyKey: a, deeplKey: d, geminiKey: geminiKey)
         st.onSubtitle = { [weak self] zh, ja in
             Task { @MainActor in
                 if let zh { self?.subtitleZh = zh }
@@ -145,6 +147,7 @@ final class AppModel: ObservableObject {
     func keysChanged() {
         KeychainStore.save(assemblyKey.trimmingCharacters(in: .whitespaces), for: "assemblyai_key")
         KeychainStore.save(deeplKey.trimmingCharacters(in: .whitespaces), for: "deepl_key")
+        KeychainStore.save(geminiKey.trimmingCharacters(in: .whitespaces), for: "gemini_key")
         scheduleAutoBackup()
     }
 
