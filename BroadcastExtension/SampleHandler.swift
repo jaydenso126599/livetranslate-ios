@@ -70,51 +70,42 @@ final class SampleHandler: RPBroadcastSampleHandler {
             into: pcmBuffer.mutableAudioBufferList)
         guard status == noErr else { lastNote = "copyStatus=\(status)"; return nil }
 
-        // Downmix to mono Float samples in [-1, 1].
-        let channels = Int(format.channelCount)
-        var mono = [Float](repeating: 0, count: frames)
-        if let floatData = pcmBuffer.floatChannelData {
-            for frame in 0..<frames {
-                var sum: Float = 0
-                for ch in 0..<channels { sum += floatData[ch][frame] }
-                mono[frame] = sum / Float(channels)
+        // Convert to 16kHz mono Float32 (non-interleaved) with
+        // AVAudioConverter. Manual channel indexing broke on interleaved
+        // stereo: floatChannelData[ch][frame] reads the interleaved
+        // stream at the wrong stride, producing double-speed audio that
+        // speech recognition cannot understand.
+        guard let targetFormat = AVAudioFormat(
+            commonFormat: .pcmFormatFloat32, sampleRate: 16000,
+            channels: 1, interleaved: false),
+            let converter = AVAudioConverter(from: format, to: targetFormat)
+        else { lastNote = "noConverter"; return nil }
+        let outCapacity = AVAudioFrameCount(
+            Double(frames) * 16000.0 / format.sampleRate) + 64
+        guard let outBuffer = AVAudioPCMBuffer(
+            pcmFormat: targetFormat, frameCapacity: outCapacity)
+        else { lastNote = "noOutBuffer"; return nil }
+        var supplied = false
+        var convError: NSError?
+        let convStatus = converter.convert(to: outBuffer, error: &convError) { _, outStatus in
+            if supplied {
+                outStatus.pointee = .noDataNow
+                return nil
             }
-        } else if let int16Data = pcmBuffer.int16ChannelData {
-            for frame in 0..<frames {
-                var sum: Float = 0
-                for ch in 0..<channels {
-                    sum += Float(int16Data[ch][frame]) / 32768.0
-                }
-                mono[frame] = sum / Float(channels)
-            }
-        } else if let int32Data = pcmBuffer.int32ChannelData {
-            for frame in 0..<frames {
-                var sum: Float = 0
-                for ch in 0..<channels {
-                    sum += Float(int32Data[ch][frame]) / 2147483648.0
-                }
-                mono[frame] = sum / Float(channels)
-            }
-        } else {
-            lastNote = "noChannelData fmt=\(format.commonFormat.rawValue)"
+            supplied = true
+            outStatus.pointee = .haveData
+            return pcmBuffer
+        }
+        guard convStatus != .error, let samples = outBuffer.floatChannelData?[0]
+        else {
+            lastNote = "convErr=\(convError?.localizedDescription ?? "\(convStatus.rawValue)")"
             return nil
         }
-
-        // Linear resample to 16kHz and quantize to Int16.
-        let sourceRate = format.sampleRate
-        let targetRate = 16000.0
-        let outFrames = Int(Double(frames) * targetRate / sourceRate)
-        guard outFrames > 0 else { return nil }
+        let outFrames = Int(outBuffer.frameLength)
+        guard outFrames > 0 else { lastNote = "convEmpty"; return nil }
         var out = Data(capacity: outFrames * 2)
-        let ratio = sourceRate / targetRate
         for i in 0..<outFrames {
-            let pos = Double(i) * ratio
-            let idx = Int(pos)
-            let frac = Float(pos - Double(idx))
-            let a = mono[min(idx, frames - 1)]
-            let b = mono[min(idx + 1, frames - 1)]
-            let v = a + (b - a) * frac
-            let clamped = max(-1.0, min(1.0, v))
+            let clamped = max(-1.0, min(1.0, samples[i]))
             var int16 = Int16(clamped * 32767.0).littleEndian
             withUnsafeBytes(of: &int16) { out.append(contentsOf: $0) }
         }
