@@ -128,12 +128,28 @@ final class LocalAudioServer {
             let raw = data.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self).bigEndian }
             let isStats = raw & 0x8000_0000 != 0
             let len = raw & 0x7fff_ffff
-            guard len > 0, len < 1_000_000 else { return }
-            self.receivePayload(conn, remaining: Int(len), buffer: Data(), isStats: isStats)
+            guard len > 0, len < 1_000_000 else {
+                // Framing is desynced; drop the connection so the
+                // extension reconnects cleanly instead of stalling.
+                conn.cancel()
+                self.onClientDisconnected?()
+                return
+            }
+            self.receivePayload(conn, total: Int(len), buffer: Data(), isStats: isStats)
         }
     }
 
-    private func receivePayload(_ conn: NWConnection, remaining: Int, buffer: Data, isStats: Bool) {
+    private func receivePayload(_ conn: NWConnection, total: Int, buffer: Data, isStats: Bool) {
+        let remaining = total - buffer.count
+        guard remaining > 0 else {
+            if isStats {
+                onStats?(String(data: buffer, encoding: .utf8) ?? "?")
+            } else {
+                onPCM?(buffer)
+            }
+            receiveHeader(conn)
+            return
+        }
         conn.receive(minimumIncompleteLength: 1, maximumLength: remaining) { [weak self] data, _, isComplete, error in
             guard let self, error == nil else {
                 self?.onClientDisconnected?()
@@ -141,7 +157,7 @@ final class LocalAudioServer {
             }
             var buf = buffer
             if let data { buf.append(data) }
-            if buf.count >= remaining {
+            if buf.count >= total {
                 if isStats {
                     self.onStats?(String(data: buf, encoding: .utf8) ?? "?")
                 } else {
@@ -151,7 +167,10 @@ final class LocalAudioServer {
             } else if isComplete {
                 self.onClientDisconnected?()
             } else {
-                self.receivePayload(conn, remaining: remaining - buf.count, buffer: buf, isStats: isStats)
+                // Keep the original total: subtracting the accumulated
+                // buffer double-counts and can deliver a truncated
+                // frame, desyncing every frame after it.
+                self.receivePayload(conn, total: total, buffer: buf, isStats: isStats)
             }
         }
     }
