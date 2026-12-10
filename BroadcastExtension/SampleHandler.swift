@@ -54,9 +54,9 @@ final class SampleHandler: RPBroadcastSampleHandler {
     /// AVAudioPCMBuffer (the retained-block-buffer list call returned
     /// -12737 on device).
     private func convertToPCM16kMono(_ sampleBuffer: CMSampleBuffer) -> Data? {
-        guard let formatDesc = CMSampleBufferGetFormatDescription(sampleBuffer),
-              let format = AVAudioFormat(cmAudioFormatDescription: formatDesc)
+        guard let formatDesc = CMSampleBufferGetFormatDescription(sampleBuffer)
         else { lastNote = "noFormat"; return nil }
+        let format = AVAudioFormat(cmAudioFormatDescription: formatDesc)
         let frames = CMSampleBufferGetNumSamples(sampleBuffer)
         guard frames > 0 else { lastNote = "noFrames"; return nil }
         lastNote = "rate=\(Int(format.sampleRate)) ch=\(format.channelCount) fmt=\(format.commonFormat.rawValue) inter=\(format.isInterleaved)"
