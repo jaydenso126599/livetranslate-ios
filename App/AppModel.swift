@@ -27,6 +27,7 @@ final class AppModel: ObservableObject {
     @Published var frameCount = 0
     @Published var peakRMS: Double = 0
     @Published var asrStatus = "-"
+    @Published var extStats = "-"
 
     init() {
         assemblyKey = KeychainStore.load("assemblyai_key") ?? ""
@@ -45,6 +46,9 @@ final class AppModel: ObservableObject {
     private func startAudioPipeline() {
         audioServer.onPCM = { [weak self] pcm in
             Task { @MainActor in self?.handlePCM(pcm) }
+        }
+        audioServer.onStats = { [weak self] text in
+            Task { @MainActor in self?.extStats = text }
         }
         audioServer.onClientConnected = { [weak self] in
             Task { @MainActor in
