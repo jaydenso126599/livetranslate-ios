@@ -16,6 +16,8 @@ final class SampleHandler: RPBroadcastSampleHandler {
     private var converter: AVAudioConverter?
     private var converterSourceFormat: AVAudioFormat?
     private var outBuffer: AVAudioPCMBuffer?
+    private var inBuffer: AVAudioPCMBuffer?
+    private var inBufferFormat: AVAudioFormat?
 
     override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
         let client = LocalAudioClient()
@@ -64,8 +66,16 @@ final class SampleHandler: RPBroadcastSampleHandler {
         guard frames > 0 else { lastNote = "noFrames"; return nil }
         lastNote = "rate=\(Int(format.sampleRate)) ch=\(format.channelCount) fmt=\(format.commonFormat.rawValue) inter=\(format.isInterleaved)"
 
-        guard let pcmBuffer = AVAudioPCMBuffer(
-            pcmFormat: format, frameCapacity: AVAudioFrameCount(frames))
+        // Reuse one input buffer: allocating per sample buffer churns
+        // memory inside the 50MB extension limit.
+        if inBuffer == nil || inBufferFormat != format
+            || (inBuffer?.frameCapacity ?? 0) < AVAudioFrameCount(frames) {
+            inBuffer = AVAudioPCMBuffer(
+                pcmFormat: format,
+                frameCapacity: max(AVAudioFrameCount(frames), 4096))
+            inBufferFormat = format
+        }
+        guard let pcmBuffer = inBuffer
         else { lastNote = "noPCMBuffer"; return nil }
         pcmBuffer.frameLength = AVAudioFrameCount(frames)
         let status = CMSampleBufferCopyPCMDataIntoAudioBufferList(
