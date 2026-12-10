@@ -27,8 +27,8 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: LiveTranslate
-        CFBundleVersion: "15"
-        CFBundleShortVersionString: "2.4"
+        CFBundleVersion: "16"
+        CFBundleShortVersionString: "2.5"
         UILaunchStoryboardName: ""
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: true
@@ -64,8 +64,8 @@ targets:
       path: BroadcastExtension/Info.plist
       properties:
         CFBundleDisplayName: LiveTranslate Broadcast
-        CFBundleVersion: "15"
-        CFBundleShortVersionString: "2.4"
+        CFBundleVersion: "16"
+        CFBundleShortVersionString: "2.5"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.broadcast-services-upload
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SampleHandler
