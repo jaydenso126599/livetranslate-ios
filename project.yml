@@ -64,6 +64,8 @@ targets:
       path: BroadcastExtension/Info.plist
       properties:
         CFBundleDisplayName: LiveTranslate Broadcast
+        CFBundleVersion: "4"
+        CFBundleShortVersionString: "1.3"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.broadcast-services-upload
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SampleHandler
