@@ -16,6 +16,15 @@ enum LocalLink {
         out.append(payload)
         return out
     }
+
+    /// Stats frames carry UTF-8 diagnostics text; length high bit set.
+    static func statsFrame(_ text: String) -> Data {
+        let payload = Data(text.utf8)
+        var len = (UInt32(payload.count) | 0x8000_0000).bigEndian
+        var out = Data(bytes: &len, count: 4)
+        out.append(payload)
+        return out
+    }
 }
 
 /// Extension side: connects to the app and forwards PCM frames.
@@ -38,6 +47,10 @@ final class LocalAudioClient {
 
     func send(pcm: Data) {
         connection?.send(content: LocalLink.frame(pcm), completion: .idempotent)
+    }
+
+    func sendStats(_ text: String) {
+        connection?.send(content: LocalLink.statsFrame(text), completion: .idempotent)
     }
 
     private func connect() {
@@ -68,6 +81,7 @@ final class LocalAudioServer {
     private var listener: NWListener?
     private let queue = DispatchQueue(label: "locallink.server")
     var onPCM: ((Data) -> Void)?
+    var onStats: ((String) -> Void)?
     var onClientConnected: (() -> Void)?
     var onClientDisconnected: (() -> Void)?
     private(set) var isListening = false
@@ -111,13 +125,15 @@ final class LocalAudioServer {
                 if isComplete || error != nil { self?.onClientDisconnected?() }
                 return
             }
-            let len = data.withUnsafeBytes { $0.load(as: UInt32.self).bigEndian }
+            let raw = data.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self).bigEndian }
+            let isStats = raw & 0x8000_0000 != 0
+            let len = raw & 0x7fff_ffff
             guard len > 0, len < 1_000_000 else { return }
-            self.receivePayload(conn, remaining: Int(len), buffer: Data())
+            self.receivePayload(conn, remaining: Int(len), buffer: Data(), isStats: isStats)
         }
     }
 
-    private func receivePayload(_ conn: NWConnection, remaining: Int, buffer: Data) {
+    private func receivePayload(_ conn: NWConnection, remaining: Int, buffer: Data, isStats: Bool) {
         conn.receive(minimumIncompleteLength: 1, maximumLength: remaining) { [weak self] data, _, isComplete, error in
             guard let self, error == nil else {
                 self?.onClientDisconnected?()
@@ -126,12 +142,16 @@ final class LocalAudioServer {
             var buf = buffer
             if let data { buf.append(data) }
             if buf.count >= remaining {
-                self.onPCM?(buf)
+                if isStats {
+                    self.onStats?(String(data: buf, encoding: .utf8) ?? "?")
+                } else {
+                    self.onPCM?(buf)
+                }
                 self.receiveHeader(conn)
             } else if isComplete {
                 self.onClientDisconnected?()
             } else {
-                self.receivePayload(conn, remaining: remaining - buf.count, buffer: buf)
+                self.receivePayload(conn, remaining: remaining - buf.count, buffer: buf, isStats: isStats)
             }
         }
     }
